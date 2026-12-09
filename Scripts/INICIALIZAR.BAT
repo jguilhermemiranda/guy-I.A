@@ -2,6 +2,11 @@
 setlocal
 cd /d "%~dp0.."
 
+if exist "%~dp0..\.venv\Scripts\python.exe" (
+    "%~dp0..\.venv\Scripts\python.exe" -c "import sys; raise SystemExit(sys.version_info < (3, 14))" >nul 2>&1
+    if not errorlevel 1 goto iniciar_ambiente_existente
+)
+
 if exist "%LOCALAPPDATA%\Programs\Python\Python314\python.exe" goto iniciar_python_local
 
 py -3.14 -c "import sys" >nul 2>&1
@@ -41,3 +46,9 @@ exit /b
 :iniciar_python_local
 "%LOCALAPPDATA%\Programs\Python\Python314\python.exe" scripts\bootstrap.py
 if errorlevel 1 pause
+exit /b
+
+:iniciar_ambiente_existente
+".venv\Scripts\python.exe" scripts\bootstrap.py
+if errorlevel 1 pause
+exit /b

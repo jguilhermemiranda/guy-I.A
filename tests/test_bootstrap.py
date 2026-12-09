@@ -73,6 +73,32 @@ class BootstrapTestCase(unittest.TestCase):
 
         executar.assert_not_called()
 
+    def test_aquece_guy_e_fearth(self):
+        respostas = []
+
+        class Resposta:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, tamanho=-1):
+                return b'{"message":{"content":"OK"}}'
+
+        def abrir(requisicao, timeout):
+            respostas.append((requisicao.full_url, json.loads(requisicao.data)))
+            return Resposta()
+
+        import json
+        with patch.object(bootstrap, "urlopen", side_effect=abrir):
+            bootstrap.aquecer_modelos_ollama()
+
+        modelos = [payload["model"] for _, payload in respostas]
+        self.assertEqual(modelos, [
+            "joaoguilhermeomiranda/guy",
+            "joaoguilhermeomiranda/fearth",
+        ])
 
 if __name__ == "__main__":
     unittest.main()

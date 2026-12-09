@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -180,6 +180,17 @@ def encontrar_ollama() -> str | None:
     return next((str(caminho) for caminho in candidatos if caminho.is_file()), None)
 
 
+def encontrar_aplicativo_ollama() -> str | None:
+    candidatos = (
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama-app.exe",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "Ollama.exe",
+        Path(os.environ.get("ProgramFiles", "")) / "Ollama" / "ollama app.exe",
+        Path(os.environ.get("ProgramFiles", "")) / "Ollama" / "ollama-app.exe",
+    )
+    return next((str(caminho) for caminho in candidatos if caminho.is_file()), None)
+
+
 def instalar_ollama() -> str:
     winget = shutil.which("winget")
     if not winget:
@@ -237,6 +248,7 @@ def garantir_servidor_ollama(ollama: str) -> None:
 
     status("Iniciando o servico local do Ollama...")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    processo_iniciado = False
     try:
         OLLAMA_LOG.parent.mkdir(parents=True, exist_ok=True)
         log = OLLAMA_LOG.open("a", encoding="utf-8")
@@ -248,23 +260,40 @@ def garantir_servidor_ollama(ollama: str) -> None:
             stderr=subprocess.STDOUT,
             creationflags=flags,
         )
+        processo_iniciado = True
     except OSError as erro:
         if "log" in locals():
             log.close()
-        raise PreparacaoFalhou(
-            "Nao foi possivel iniciar o Ollama. Confira a instalacao e tente "
-            "abrir o G.U.Y. novamente."
-        ) from erro
-    else:
-        log.close()
+        status(f"Nao foi possivel iniciar o Ollama diretamente: {erro}")
+    finally:
+        if "log" in locals():
+            log.close()
+
+    if not processo_iniciado:
+        aplicativo = encontrar_aplicativo_ollama()
+        if aplicativo:
+            status("Iniciando o aplicativo desktop do Ollama...")
+            try:
+                subprocess.Popen(
+                    [aplicativo],
+                    cwd=ROOT,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=flags,
+                )
+            except OSError as erro:
+                status(f"Nao foi possivel iniciar o aplicativo do Ollama: {erro}")
 
     limite = time.monotonic() + 90
     while time.monotonic() < limite:
         if listar_modelos() is not None:
             return
         time.sleep(1)
+
     raise PreparacaoFalhou(
-        "O Ollama nao iniciou a tempo. Aguarde e tente abrir o G.U.Y. novamente."
+        "O Ollama nao iniciou a tempo. Confira se o programa Ollama esta aberto "
+        "e reinicie-o antes de abrir o G.U.Y."
     )
 
 
@@ -287,6 +316,35 @@ def garantir_modelos_ollama(ollama: str) -> None:
             ) from erro
 
 
+def aquecer_modelos_ollama() -> None:
+    for modelo in (MODELOS_OLLAMA[0], MODELOS_OLLAMA[1]):
+        status(f"Preparando modelo {modelo}...")
+        dados = json.dumps({
+            "model": modelo,
+            "messages": [{"role": "user", "content": "Responda apenas com OK."}],
+            "stream": False,
+            "keep_alive": "30m",
+        }).encode("utf-8")
+        requisicao = Request(
+            f"{OLLAMA_API}/api/chat",
+            data=dados,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(requisicao, timeout=300) as resposta:
+                resultado = json.load(resposta)
+        except (OSError, URLError, json.JSONDecodeError) as erro:
+            raise PreparacaoFalhou(
+                f"O modelo {modelo} nao ficou pronto. Reinicie o Ollama e tente "
+                f"abrir o G.U.Y. novamente. Detalhe: {erro}"
+            ) from erro
+        if not isinstance(resultado, dict):
+            raise PreparacaoFalhou(
+                f"O modelo {modelo} nao respondeu durante a preparacao."
+            )
+
+
 def iniciar_aplicativo() -> int:
     status("Iniciando o G.U.Y....")
     return subprocess.run(
@@ -303,6 +361,7 @@ def main() -> int:
         ollama = encontrar_ollama() or instalar_ollama()
         garantir_servidor_ollama(ollama)
         garantir_modelos_ollama(ollama)
+        aquecer_modelos_ollama()
         return iniciar_aplicativo()
     except PreparacaoFalhou as erro:
         print(f"\nNao foi possivel preparar o G.U.Y.: {erro}", file=sys.stderr)

@@ -167,7 +167,8 @@ def dividir_texto(texto):
 def gerar_embedding(texto):
     resposta = ollama.embed(
         model=MODELO_EMBEDDING,
-        input=texto
+        input=texto,
+        keep_alive="30m",
     )
 
     if isinstance(resposta, dict):
@@ -597,7 +598,8 @@ Responda à mensagem atual delimitada; o contexto auxiliar pode não se aplicar.
                 },
                 {"role": "user", "content": montagem_contexto["prompt"]},
             ],
-            options=opcoes_modelo("fearth", temperatura)
+            options=opcoes_modelo("fearth", temperatura),
+            keep_alive="30m",
         )
 
         conteudo = resposta["message"]["content"].strip()
@@ -1257,7 +1259,8 @@ Regras obrigatórias:
         resposta_modelo = ollama.chat(
             model=MODELO_GUY,
             messages=mensagens,
-            options=opcoes_modelo("guy", temperatura)
+            options=opcoes_modelo("guy", temperatura),
+            keep_alive="30m",
         )
 
         resposta = resposta_modelo["message"]["content"].strip()

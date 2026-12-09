@@ -84,6 +84,7 @@ def _cliente_llm_debate(modelo, mensagens):
         model=modelo,
         messages=mensagens,
         options=opcoes_modelo(agente),
+        keep_alive="30m",
     )
     conteudo = resposta.get("message", {}).get("content", "").strip()
     if not conteudo:
@@ -123,11 +124,36 @@ def resposta_ollama(modelo, mensagens, temperatura=None, agente="guy"):
         model=modelo,
         messages=mensagens,
         options=opcoes_modelo(agente, temperatura),
+        keep_alive="30m",
     )
     conteudo = resposta.get("message", {}).get("content", "").strip()
     if not conteudo:
         raise RuntimeError("O Ollama não retornou uma resposta.")
     return conteudo
+
+
+def verificar_ollama():
+    try:
+        resposta = ollama.list()
+    except Exception as erro:
+        app.logger.exception("O Ollama não está acessível: %s", erro)
+        return False, []
+    if isinstance(resposta, dict):
+        modelos = resposta.get("models", [])
+    else:
+        modelos = getattr(resposta, "models", [])
+    nomes = []
+    for modelo in modelos:
+        if isinstance(modelo, dict):
+            nome = str(modelo.get("name") or modelo.get("model", "")).strip()
+        else:
+            nome = str(
+                getattr(modelo, "model", "")
+                or getattr(modelo, "name", "")
+            ).strip()
+        if nome:
+            nomes.append(nome)
+    return True, nomes
 
 
 def responder_fearth(
@@ -176,6 +202,30 @@ def responder_fearth(
 @app.route("/inicio")
 def inicio():
     return render_template("index.html")
+
+
+@app.route("/api/status", methods=["GET"])
+def api_status():
+    disponivel, modelos = verificar_ollama()
+    modelos_normalizados = {
+        modelo.split(":")[0]
+        for modelo in modelos
+    }
+    faltantes = [
+        modelo
+        for modelo in (MODELO_GUY, MODELO_FEARTH)
+        if modelo not in modelos_normalizados
+    ]
+    return jsonify({
+        "ollama_disponivel": disponivel,
+        "modelos": sorted(modelos),
+        "modelos_faltantes": faltantes,
+        "chat_disponivel": (
+            disponivel
+            and MODELO_GUY in modelos_normalizados
+            and MODELO_FEARTH in modelos_normalizados
+        ),
+    })
 
 
 @app.route("/chat", methods=["POST"])
@@ -238,6 +288,14 @@ def chat():
         })
     except Exception as erro:
         app.logger.exception("Erro no chat: %s", erro)
+        disponivel, _ = verificar_ollama()
+        if not disponivel:
+            return jsonify({
+                "detail": (
+                    "O Ollama não está acessível. Reinicie o G.U.Y. ou o Ollama "
+                    "e tente novamente."
+                )
+            }), 503
         return jsonify({"detail": "Erro ao processar mensagem."}), 500
 
 
