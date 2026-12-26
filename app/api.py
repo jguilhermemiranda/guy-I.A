@@ -13,10 +13,12 @@ from .Guy import (
     BANCO_DIR,
     historicos,
     indexar_arquivo,
+    montar_prompt_contexto,
     normalizar_temperatura,
     obter_colecao,
     opcoes_modelo,
     processar_mensagem,
+    registrar_decisao_contexto,
     remover_documento,
 )
 from .debate import (
@@ -33,6 +35,7 @@ from .memoria import (
     remover_memoria,
 )
 from .perfil import (
+    PADRAO_PREFERENCIAS,
     atualizar_perfil,
     construir_contexto_perfil,
     criar_banco_perfil,
@@ -164,11 +167,23 @@ def responder_fearth(
 ):
     username = usuario["username"]
     historico = historicos_fearth.setdefault(username, [])
-    perfil = obter_perfil(username)
-    contexto_perfil = (
-        construir_contexto_perfil(username) if contexto_habilitado else ""
-    )
-    memoria = construir_contexto_memoria(username)
+    try:
+        perfil = obter_perfil(username)
+    except Exception as erro:
+        app.logger.exception("Falha ao carregar as preferências da Fearth: %s", erro)
+        perfil = {"preferencias": dict(PADRAO_PREFERENCIAS)}
+    try:
+        contexto_perfil = (
+            construir_contexto_perfil(username) if contexto_habilitado else ""
+        )
+    except Exception as erro:
+        app.logger.exception("Falha ao carregar o perfil técnico da Fearth: %s", erro)
+        contexto_perfil = "O perfil técnico não está disponível nesta mensagem."
+    try:
+        memoria = construir_contexto_memoria(username)
+    except Exception as erro:
+        app.logger.exception("Falha ao carregar a memória persistente da Fearth: %s", erro)
+        memoria = "A memória persistente não está disponível nesta mensagem."
     montagem = montar_prompt_contexto(
         mensagem,
         historico,
@@ -238,19 +253,23 @@ def chat():
     agente = str(dados.get("agente", "guy")).lower().strip()
     temperatura = dados.get("temperatura")
     temperatura = normalizar_temperatura(temperatura, 0.2)
-    contexto_habilitado = obter_perfil(USUARIO["username"])["preferencias"].get(
-        "contexto_habilitado",
-        True,
-    )
-    if not isinstance(contexto_habilitado, bool):
-        app.logger.error("A preferência contexto_habilitado não é booleana.")
-        return jsonify({
-            "detail": "A preferência de contexto está inválida. Atualize-a em Perfil e preferências."
-        }), 500
     if "contexto_habilitado" in dados:
         if not isinstance(dados["contexto_habilitado"], bool):
             return jsonify({"detail": "O modo de contexto precisa ser booleano."}), 400
         contexto_habilitado = dados["contexto_habilitado"]
+    else:
+        contexto_habilitado = obter_perfil(USUARIO["username"])["preferencias"].get(
+            "contexto_habilitado",
+            True,
+        )
+        if not isinstance(contexto_habilitado, bool):
+            app.logger.error("A preferência contexto_habilitado não é booleana.")
+            return jsonify({
+                "detail": (
+                    "A preferência de contexto está inválida. Atualize-a em "
+                    "Perfil e preferências."
+                )
+            }), 500
     if not mensagem:
         return jsonify({"detail": "A mensagem não pode estar vazia."}), 400
     if agente not in AGENTES_VALIDOS:
@@ -296,7 +315,7 @@ def chat():
                     "e tente novamente."
                 )
             }), 503
-        return jsonify({"detail": "Erro ao processar mensagem."}), 500
+        return jsonify({"detail": f"Erro ao processar mensagem: {erro}"}), 500
 
 
 @app.route("/nova-conversa", methods=["POST"])

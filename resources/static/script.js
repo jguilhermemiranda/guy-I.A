@@ -32,7 +32,6 @@ const agents = {
 let currentAgent = localStorage.getItem('guy_agente') || 'guy';
 let voicePreferences = { falar_respostas: false, voz: '', idioma: 'pt-BR' };
 let contextEnabled = true;
-let contextPreferenceLoaded = false;
 let recorder = null;
 let recordedChunks = [];
 let microphoneStream = null;
@@ -211,12 +210,14 @@ async function loadVoicePreferences() {
     }
     voicePreferences = { ...voicePreferences, ...(profile.preferencias || {}) };
     contextEnabled = profile.preferencias.contexto_habilitado;
-    contextPreferenceLoaded = true;
     updateContextToggle();
     contextToggle.disabled = false;
     setContextStatus('');
   } catch (error) {
-    setContextStatus(`${error.message} Recarregue a tela antes de enviar mensagens.`, true);
+    setContextStatus(
+      `${error.message} As mensagens continuarão com o contexto ligado; o botão ficará indisponível.`,
+      true
+    );
   }
 }
 
@@ -234,7 +235,6 @@ async function toggleContextMode() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.detail || 'Não foi possível salvar o modo de contexto.');
     contextEnabled = data.preferencias?.contexto_habilitado ?? requested;
-    contextPreferenceLoaded = true;
     updateContextToggle();
     setContextStatus('Preferência salva; vale a partir da próxima mensagem.');
   } catch (error) {
@@ -365,10 +365,6 @@ async function removeKnowledgeFile(file, button) {
 async function sendMessage() {
   const text = input.value.trim();
   if (!text || send.disabled) return;
-  if (!contextPreferenceLoaded) {
-    setContextStatus('O modo de contexto ainda não foi carregado. Recarregue a tela e tente novamente.', true);
-    return;
-  }
   document.querySelector('#welcome')?.remove();
   addMessage(text, 'user');
   input.value = ''; autoGrow(); setLoading(true);

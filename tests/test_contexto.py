@@ -171,6 +171,92 @@ class ContextoTestCase(unittest.TestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertFalse(responder.call_args.kwargs["contexto_habilitado"])
 
+    def test_chat_prioriza_contexto_enviado_sobre_preferencia_invalida(self):
+        usuario = {"username": "chat-context-override", "tipo": "USER"}
+        perfil_usuario = perfil._perfil_padrao(usuario["username"])
+        perfil_usuario["preferencias"]["contexto_habilitado"] = "não definido"
+        with (
+            patch.object(api, "USUARIO", usuario),
+            patch.object(api, "obter_perfil", return_value=perfil_usuario),
+            patch.object(api, "responder_fearth", return_value="resposta") as responder,
+        ):
+            resposta = api.app.test_client().post(
+                "/chat",
+                json={
+                    "mensagem": "Pergunta atual",
+                    "agente": "fearth",
+                    "contexto_habilitado": True,
+                },
+            )
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertTrue(responder.call_args.kwargs["contexto_habilitado"])
+
+    def test_fearth_responde_quando_perfil_e_memoria_estao_indisponiveis(self):
+        usuario = {"username": "fearth-context-unavailable", "tipo": "USER"}
+
+        with (
+            patch.object(api, "historicos_fearth", {usuario["username"]: []}),
+            patch.object(
+                api,
+                "obter_perfil",
+                side_effect=RuntimeError("preferências offline"),
+            ),
+            patch.object(
+                api,
+                "construir_contexto_perfil",
+                side_effect=RuntimeError("perfil offline"),
+            ),
+            patch.object(
+                api,
+                "construir_contexto_memoria",
+                side_effect=RuntimeError("memória offline"),
+            ),
+            patch.object(api, "resposta_ollama", return_value="resposta") as fearth_chat,
+            patch.object(
+                api,
+                "montar_prompt_contexto",
+                wraps=api.montar_prompt_contexto,
+            ) as montador,
+        ):
+            resposta = api.responder_fearth(usuario, "Pergunta atual")
+
+        self.assertEqual(resposta, "resposta")
+        self.assertEqual(fearth_chat.call_count, 1)
+        self.assertIn(
+            "O perfil técnico não está disponível",
+            montador.call_args.kwargs["contexto_adicional"]["PERFIL TÉCNICO DO USUÁRIO"],
+        )
+        self.assertIn(
+            "A memória persistente não está disponível",
+            montador.call_args.args[2],
+        )
+
+    def test_erro_de_chat_exibe_motivo_quando_ollama_esta_disponivel(self):
+        usuario = {"username": "chat-error-detail", "tipo": "USER"}
+        perfil_padrao = perfil._perfil_padrao(usuario["username"])
+        with (
+            patch.object(api, "USUARIO", usuario),
+            patch.object(api, "obter_perfil", return_value=perfil_padrao),
+            patch.object(
+                api,
+                "responder_fearth",
+                side_effect=RuntimeError("falha simulada"),
+            ),
+            patch.object(
+                api,
+                "verificar_ollama",
+                return_value=(True, [api.MODELO_FEARTH]),
+            ),
+        ):
+            resposta = api.app.test_client().post(
+                "/chat",
+                json={"mensagem": "Pergunta atual", "agente": "fearth"},
+            )
+
+        self.assertEqual(resposta.status_code, 500)
+        self.assertIn("falha simulada", resposta.get_json()["detail"])
+
     def test_nova_conversa_limpa_so_historicos_e_preserva_memoria(self):
         with tempfile.TemporaryDirectory() as pasta:
             with (

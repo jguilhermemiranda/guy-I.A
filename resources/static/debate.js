@@ -373,11 +373,11 @@ form.addEventListener('submit', async event => {
   } catch (error) {
     setError(error.message);
   } finally {
-    addParticipant({ nome: 'Guy', modelo: 'guy' });
-    addParticipant({ nome: 'Fearth', modelo: 'fearth' });
     updateStartEnabled();
   }
 });
 
+addParticipant({ nome: 'Guy', modelo: 'guy' });
+addParticipant({ nome: 'Fearth', modelo: 'fearth' });
 updateStartEnabled();
 void refresh();
